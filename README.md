@@ -94,10 +94,21 @@ node tools/make-icons.js
 $stage = "dist/margin-notes"
 Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item manifest.json, background.js, sidepanel.html, sidepanel.js, sidepanel.css, README.md -Destination $stage
+Copy-Item manifest.json, background.js, sidepanel.html, sidepanel.js, sidepanel.css, README.md, PRIVACY.md -Destination $stage
 Copy-Item lib, icons -Destination $stage -Recurse
 Compress-Archive -Path "$stage\*" -DestinationPath "dist/margin-notes-v1.0.0.zip" -Force
 ```
+
+## 发布
+
+推一个 `v*` 标签即可，GitHub Actions 会自动打包并把 zip 附到 Release 上（标签名需与 `manifest.json` 的 `version` 一致）：
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+版本说明放在 `store/release/<标签名>.md`，没有的话会用自动生成的变更记录。
 
 ## 已知限制
 

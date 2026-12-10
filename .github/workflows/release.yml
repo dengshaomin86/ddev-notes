@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package extension
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          manifest_version="$(node -p "require('./manifest.json').version")"
+          if [ "$version" != "$manifest_version" ]; then
+            echo "标签 $GITHUB_REF_NAME 与 manifest.json 版本 $manifest_version 不一致" >&2
+            exit 1
+          fi
+
+          stage="dist/margin-notes"
+          mkdir -p "$stage"
+          cp manifest.json background.js sidepanel.html sidepanel.js sidepanel.css README.md PRIVACY.md "$stage"/
+          cp -r lib icons "$stage"/
+
+          (cd dist && zip -qr "margin-notes-v${version}.zip" margin-notes)
+          echo "ZIP=dist/margin-notes-v${version}.zip" >> "$GITHUB_ENV"
+          echo "已打包 $(du -h "dist/margin-notes-v${version}.zip" | cut -f1)"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="store/release/${GITHUB_REF_NAME}.md"
+          args=(--title "页边笔记 ${GITHUB_REF_NAME}" --generate-notes)
+          if [ -f "$notes" ]; then
+            args+=(--notes-file "$notes")
+          fi
+          gh release create "$GITHUB_REF_NAME" "$ZIP" "${args[@]}"
