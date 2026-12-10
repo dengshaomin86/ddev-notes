@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>页边笔记</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">页边</span>
+        </div>
+        <div class="topbar-tools">
+          <button class="icon-btn" id="btnSearch" type="button" data-icon="search" aria-label="搜索笔记" title="搜索笔记（Ctrl+K）"></button>
+          <button class="icon-btn" id="btnTheme" type="button" aria-label="切换主题" title="切换主题"></button>
+          <button class="icon-btn" id="btnMenu" type="button" data-icon="dots" aria-label="更多操作" title="更多操作"></button>
+        </div>
+      </header>
+
+      <div class="subbar">
+        <button class="ws-chip" id="wsChip" type="button" aria-haspopup="dialog" aria-expanded="false" title="切换工作空间">
+          <span class="ws-dot" id="wsDot" aria-hidden="true"></span>
+          <span class="ws-name" id="wsName">收集箱</span>
+          <span class="ws-count" id="wsCount">0</span>
+          <span class="chev" data-icon="chevron"></span>
+        </button>
+      </div>
+
+      <div class="searchbar" id="searchbar" hidden>
+        <span class="search-icon" data-icon="search"></span>
+        <input id="searchInput" type="search" placeholder="搜索标题和内容…" aria-label="搜索笔记" autocomplete="off" spellcheck="false" />
+        <button class="text-btn" id="searchScope" type="button" hidden></button>
+        <button class="icon-btn small" id="btnCloseSearch" type="button" data-icon="close" aria-label="关闭搜索"></button>
+      </div>
+
+      <main class="views">
+        <section class="listview" id="listView" aria-label="笔记列表">
+          <div class="list" id="list"></div>
+        </section>
+
+        <section class="editor" id="editorView" aria-label="编辑笔记" inert>
+          <div class="editor-head">
+            <button class="icon-btn" id="btnBack" type="button" data-icon="back" aria-label="返回列表" title="返回列表"></button>
+            <span class="editor-ws">
+              <span class="ws-dot" id="editorDot" aria-hidden="true"></span>
+              <span id="editorWsName"></span>
+            </span>
+            <span class="spacer"></span>
+            <button class="text-btn" id="btnPreview" type="button">预览</button>
+            <button class="icon-btn" id="btnNoteMenu" type="button" data-icon="dots" aria-label="笔记操作" title="笔记操作"></button>
+          </div>
+
+          <input class="title-input" id="titleInput" type="text" placeholder="标题" aria-label="笔记标题" maxlength="200" autocomplete="off" />
+          <div class="editor-main">
+            <textarea class="body-input" id="bodyInput" placeholder="写点什么…支持 Markdown" aria-label="笔记内容，支持 Markdown" spellcheck="false"></textarea>
+            <div class="preview md" id="previewBody" hidden></div>
+          </div>
+          <footer class="editor-foot">
+            <span id="saveState">已保存</span>
+            <span class="dot-sep" aria-hidden="true"></span>
+            <span id="wordCount">0 字</span>
+          </footer>
+        </section>
+      </main>
+
+      <button class="fab" id="fab" type="button" aria-label="新建笔记" title="新建笔记">
+        <span data-icon="plus"></span>
+      </button>
+
+      <div class="scrim" id="scrim" hidden></div>
+
+      <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="工作空间" hidden>
+        <div class="drawer-head">
+          <span>工作空间</span>
+          <button class="icon-btn small" id="btnCloseDrawer" type="button" data-icon="close" aria-label="关闭"></button>
+        </div>
+        <div class="drawer-list" id="drawerList"></div>
+        <form class="ws-form" id="wsForm" hidden>
+          <input id="wsInput" type="text" placeholder="给工作空间起个名字" maxlength="24" autocomplete="off" />
+          <div class="swatches" id="swatches" role="radiogroup" aria-label="工作空间颜色"></div>
+          <div class="ws-form-actions">
+            <button type="button" class="text-btn" id="btnCancelWs">取消</button>
+            <button type="submit" class="primary-btn" id="btnCreateWs">创建</button>
+          </div>
+        </form>
+        <button class="add-ws" id="btnAddWs" type="button"><span data-icon="plus"></span>新建工作空间</button>
+      </div>
+
+      <div class="menu" id="menu" role="menu" hidden></div>
+
+      <div class="dialog-wrap" id="dialogWrap" hidden>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+          <h2 id="dialogTitle"></h2>
+          <div class="dialog-message" id="dialogMessage"></div>
+          <input id="dialogInput" type="text" maxlength="200" autocomplete="off" hidden />
+          <div class="dialog-actions">
+            <button class="text-btn" id="dialogCancel" type="button">取消</button>
+            <button class="primary-btn" id="dialogConfirm" type="button">确定</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
