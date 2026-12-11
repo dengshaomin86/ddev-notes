@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "页边笔记",
   "short_name": "页边",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "在浏览器侧边栏随手记笔记，用工作空间分门别类。支持 Markdown、搜索、导入导出。",
   "minimum_chrome_version": "116",
   "icons": {

@@ -24,6 +24,7 @@ import {
   askPermission,
   scanDirectory,
   readEntry,
+  isMarkdown,
   fileTitle,
   splitHeading,
   watchDirectory
@@ -437,7 +438,7 @@ function renderDirList() {
        <button class="text-btn" id="dirRemove" type="button">移除目录</button>`
     );
   } else if (dirState.status === 'loading' || dirState.status === 'idle') {
-    html = `<div class="dir-card"><h3>正在读取…</h3><p>扫描「${escapeHtml(dir.name)}」里的 Markdown 文件。</p></div>`;
+    html = `<div class="dir-card"><h3>正在读取…</h3><p>扫描「${escapeHtml(dir.name)}」里的 Markdown 和 TXT 文件。</p></div>`;
   } else if (dirState.status === 'error') {
     html = dirStateCard(
       '读取失败',
@@ -449,8 +450,8 @@ function renderDirList() {
     html = `
       <div class="empty">
         <div class="empty-mark" aria-hidden="true"></div>
-        <h3>${q ? '没有匹配的文件' : '这个目录里还没有 Markdown 文件'}</h3>
-        <p>${q ? '换个关键词试试，只按文件名和相对路径匹配。' : '只读取 .md 文件，隐藏文件夹和 node_modules 会被跳过。'}</p>
+        <h3>${q ? '没有匹配的文件' : '这个目录里还没有 Markdown 或 TXT 文件'}</h3>
+        <p>${q ? '换个关键词试试，只按文件名和相对路径匹配。' : '支持 .md 和 .txt 文件，隐藏文件夹和 node_modules 会被跳过。'}</p>
       </div>`;
   } else {
     if (dirState.truncated) {
@@ -1021,13 +1022,19 @@ function formatSize(bytes) {
 
 function renderReader() {
   if (!activeFile || !activeDirectory()) return;
-  const { title, body } = splitHeading(activeFile.text);
+  const markdown = isMarkdown(activeFile.name);
+  const { title, body } = markdown ? splitHeading(activeFile.text) : { body: activeFile.text };
   els.readerPath.textContent = activeFile.path;
   els.readerTitle.textContent = title || fileTitle(activeFile);
   els.readerMeta.textContent = `${formatFull(activeFile.mtime)} 更新 · ${formatSize(activeFile.size)}`;
-  els.readerBody.innerHTML = body.trim()
-    ? renderMarkdown(body)
-    : '<p style="color:var(--ink-mute)">这个文件是空的。</p>';
+  els.readerBody.classList.toggle('is-plain-text', !markdown);
+  if (!body.trim()) {
+    els.readerBody.innerHTML = '<p style="color:var(--ink-mute)">这个文件是空的。</p>';
+  } else if (markdown) {
+    els.readerBody.innerHTML = renderMarkdown(body);
+  } else {
+    els.readerBody.textContent = body;
+  }
   for (const link of els.readerBody.querySelectorAll('a[href="#"]')) {
     link.removeAttribute('href');
   }
@@ -1116,7 +1123,6 @@ function fillEditorFields() {
   els.titleInput.value = draft ? draft.title : '';
   els.bodyInput.value = draft ? draft.body : '';
   updateWordCount();
-  renderPreview();
 }
 
 async function openNote(id, { focusTitle = false, focusBody = false } = {}) {
@@ -1130,15 +1136,17 @@ async function openNote(id, { focusTitle = false, focusBody = false } = {}) {
   draft = { id: note.id, title: note.title, body: note.body };
   dirty = false;
   setSaveState('已保存', false);
-  setPreview(false);
   renderEditorContext();
   fillEditorFields();
   setView('editor');
+  setPreview(!focusTitle && !focusBody, { focusBody: false });
   if (focusTitle) {
     els.titleInput.focus();
     els.titleInput.setSelectionRange(els.titleInput.value.length, els.titleInput.value.length);
   } else if (focusBody) {
     els.bodyInput.focus();
+  } else {
+    els.btnPreview.focus({ preventScroll: true });
   }
 }
 
@@ -1194,15 +1202,16 @@ function updateWordCount() {
   els.wordCount.textContent = `${count} 字`;
 }
 
-function setPreview(on) {
+function setPreview(on, { focusBody = true } = {}) {
   previewMode = on;
+  els.titleInput.readOnly = on;
   els.bodyInput.hidden = on;
   els.previewBody.hidden = !on;
   els.btnPreview.textContent = on ? '编辑' : '预览';
   els.btnPreview.classList.toggle('is-on', on);
   els.btnPreview.setAttribute('aria-pressed', String(on));
   if (on) renderPreview();
-  else if (draft) els.bodyInput.focus({ preventScroll: true });
+  else if (draft && focusBody) els.bodyInput.focus({ preventScroll: true });
 }
 
 function renderPreview() {
@@ -1887,9 +1896,9 @@ function showHelp() {
 
   message.append(helpParagraph('在输入框里时，单键快捷键不生效。', 'help-note'));
   message.append(helpParagraph('在网页里选中文字，右键「保存选中文字到页边笔记」，会存进当前工作空间。'));
-  message.append(helpParagraph('支持 Markdown：标题、列表、待办、引用、代码和链接。'));
+  message.append(helpParagraph('支持 Markdown：标题、列表、待办、引用、代码、链接和表格。'));
   message.append(
-    helpParagraph('工作空间抽屉里的「导入目录（只读）」可以浏览本地 Markdown 文件夹；文件内容只显示、不写入浏览器存储，重启后需要重新授权。', 'help-note')
+    helpParagraph('工作空间抽屉里的「导入目录（只读）」可以浏览本地 Markdown 和 TXT 文件；文件内容只显示、不写入浏览器存储，重启后需要重新授权。', 'help-note')
   );
 }
 
@@ -1939,6 +1948,7 @@ function renderAll() {
       if (note && (note.title !== draft.title || note.body !== draft.body)) {
         draft = { id: note.id, title: note.title, body: note.body };
         fillEditorFields();
+        if (previewMode) renderPreview();
       }
     }
   }
@@ -1957,7 +1967,7 @@ function handlePendingOpen() {
     if (!dirty) {
       setActiveWorkspace(note.workspaceId);
     }
-    openNote(note.id);
+    openNote(note.id, { focusBody: true });
   }
   mutate((state) => {
     if (state.settings.pendingOpenId === pending) state.settings.pendingOpenId = null;

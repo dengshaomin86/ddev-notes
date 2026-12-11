@@ -855,6 +855,42 @@ textarea {
   margin-top: 0;
 }
 
+.md.is-plain-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.md-table {
+  margin: 0 0 12px;
+  overflow-x: auto;
+}
+
+.md-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid var(--line-strong);
+  padding: 4px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: var(--surface-sunk);
+}
+
+.md-table .md-align-center {
+  text-align: center;
+}
+
+.md-table .md-align-right {
+  text-align: right;
+}
+
 .md h1,
 .md h2,
 .md h3,

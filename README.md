@@ -6,7 +6,7 @@
 
 1. 打开 `chrome://extensions`
 2. 打开右上角的「开发者模式」
-3. 点「加载已解压的扩展程序」，选择本项目文件夹（或解压后的 `dist/margin-notes-v1.1.0.zip`）
+3. 点「加载已解压的扩展程序」，选择本项目文件夹（或解压后的 `dist/margin-notes-v1.2.0.zip`）
 4. 点工具栏里的扩展图标，或按 `Ctrl / ⌘ + Shift + Y` 打开侧边栏
 
 需要 Chrome 116 或更高版本（侧边栏 API）。
@@ -20,8 +20,8 @@
 
 **笔记**
 - 标题 + 正文，输入后自动保存，底部显示保存状态与字数
-- Markdown：标题、粗体/斜体/删除线、列表、任务清单、引用、代码块、链接、分隔线
-- 编辑 / 预览一键切换，列表摘要会自动去掉 Markdown 符号
+- Markdown：标题、粗体/斜体/删除线、列表、任务清单、引用、代码块、链接、分隔线、表格
+- 打开已有笔记默认预览，新建笔记直接进入编辑。编辑 / 预览一键切换，列表摘要会自动去掉 Markdown 符号
 - 置顶、复制、删除；列表按「置顶 → 最近更新」排序
 - 搜索当前工作空间或全部空间，命中处高亮
 
@@ -30,8 +30,8 @@
 - 右键页面空白处 →「保存本页到页边笔记」
 
 **本地文件夹（只读）**
-- 在工作空间抽屉里点「导入目录（只读）」，选一个文件夹，直接浏览其中的 Markdown 文件
-- 按目录结构列出，点开即渲染，不会改动磁盘上的文件
+- 在工作空间抽屉里点「导入目录（只读）」，选一个文件夹，直接浏览其中的 Markdown 和 `.txt` 文件
+- 按目录结构列出。Markdown 文件会渲染为富文本，TXT 文件按纯文本显示，两种格式都只读
 - 内容只存在于当前面板的内存里：不写入 `chrome.storage`，也不缓存到 IndexedDB；IndexedDB 里只记目录句柄
 - 面板打开时自动跟随磁盘改动（Chrome 133+ 用 `FileSystemObserver`，更早版本每 8 秒轮询一次）
 - 浏览器重启后会收回文件夹权限，点一下「重新授权」即可继续；目录被移动或删除时会提示重新选择
@@ -99,12 +99,12 @@ node tools/make-icons.js
 ## 打包
 
 ```powershell
-$stage = "dist/margin-notes"
-Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue
+$version = (Get-Content manifest.json -Raw | ConvertFrom-Json).version
+$stage = "dist/v$version/margin-notes"
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item manifest.json, background.js, sidepanel.html, sidepanel.js, sidepanel.css, README.md, PRIVACY.md -Destination $stage
 Copy-Item lib, icons -Destination $stage -Recurse
-Compress-Archive -Path "$stage\*" -DestinationPath "dist/margin-notes-v1.1.0.zip" -Force
+Compress-Archive -Path $stage -DestinationPath "dist/margin-notes-v$version.zip" -Force
 ```
 
 ## 发布
@@ -112,8 +112,8 @@ Compress-Archive -Path "$stage\*" -DestinationPath "dist/margin-notes-v1.1.0.zip
 推一个 `v*` 标签即可，GitHub Actions 会自动打包并把 zip 附到 Release 上（标签名需与 `manifest.json` 的 `version` 一致）：
 
 ```powershell
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 版本说明放在 `store/release/<标签名>.md`，没有的话会用自动生成的变更记录。
