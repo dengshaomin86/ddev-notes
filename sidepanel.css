@@ -1583,6 +1583,45 @@ textarea {
 
 /* ---------- 本地目录 ---------- */
 
+.dir-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dir-tree .dir-tree {
+  margin-inline-start: 14px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.dir-tree-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px 7px 12px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dir-tree-folder .ic {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--pine);
+}
+
+.dir-tree .row {
+  padding-block: 7px;
+  padding-inline-start: 14px;
+}
+
+.dir-tree .row::before {
+  top: 8px;
+  bottom: 8px;
+}
+
 .add-dir {
   margin-top: 0;
   border-color: transparent;

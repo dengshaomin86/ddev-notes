@@ -384,8 +384,36 @@ function dirRowHtml(entry) {
         <span class="row-title">${highlight(fileTitle(entry), searchQuery)}</span>
         <span class="row-time">${formatTime(entry.mtime)}</span>
       </span>
-      ${entry.dir ? `<span class="row-meta"><span class="row-ws">${escapeHtml(entry.dir)}</span></span>` : ''}
     </button>`;
+}
+
+function dirTreeHtml(files, directories) {
+  const root = { children: new Map(), files: [] };
+  function branchAt(path) {
+    let branch = root;
+    for (const name of path.split('/').filter(Boolean)) {
+      if (!branch.children.has(name)) branch.children.set(name, { children: new Map(), files: [] });
+      branch = branch.children.get(name);
+    }
+    return branch;
+  }
+
+  for (const path of directories) branchAt(path);
+  for (const file of files) branchAt(file.dir).files.push(file);
+
+  function renderBranch(branch) {
+    const folders = [...branch.children].sort(([a], [b]) => a.localeCompare(b, 'zh', { numeric: true }));
+    const children = folders.map(([name, child]) => `
+      <li>
+        <div class="dir-tree-folder">${icon('folder')}<span>${highlight(name, searchQuery)}</span></div>
+        ${renderBranch(child)}
+      </li>`);
+    const rows = branch.files.map((file) => `<li>${dirRowHtml(file)}</li>`);
+    if (!children.length && !rows.length) return '';
+    return `<ul class="dir-tree">${children.join('')}${rows.join('')}</ul>`;
+  }
+
+  return renderBranch(root);
 }
 
 function renderDirList() {
@@ -400,6 +428,7 @@ function renderDirList() {
   const files = q
     ? dirState.files.filter((entry) => entry.path.toLowerCase().includes(q))
     : dirState.files;
+  const directories = q ? [] : (dirState.directories ?? []);
 
   els.fab.hidden = true;
 
@@ -408,6 +437,7 @@ function renderDirList() {
     status: dirState.status,
     q: searchQuery,
     files: files.map((entry) => [entry.path, entry.mtime]),
+    directories,
     open: view === 'reader' && activeFile ? activeFile.path : null,
     truncated: dirState.truncated
   });
@@ -446,7 +476,7 @@ function renderDirList() {
       `<button class="primary-btn" id="dirGrant" type="button">重试</button>
        <button class="text-btn" id="dirRemove" type="button">移除目录</button>`
     );
-  } else if (!files.length) {
+  } else if (!files.length && !directories.length) {
     html = `
       <div class="empty">
         <div class="empty-mark" aria-hidden="true"></div>
@@ -455,10 +485,10 @@ function renderDirList() {
       </div>`;
   } else {
     if (dirState.truncated) {
-      html += `<div class="dir-note">${icon('info')}<span>文件较多，只列出了最近修改的 1500 个。</span></div>`;
+      html += `<div class="dir-note">${icon('info')}<span>文件较多，最多显示 1500 个文件。</span></div>`;
     }
-    html += `<div class="group-label">${q ? '匹配文件' : '只读 · 按修改时间'}</div>`;
-    html += files.map(dirRowHtml).join('');
+    html += `<div class="group-label">${q ? '匹配文件' : '目录结构 · 只读'}</div>`;
+    html += dirTreeHtml(files, directories);
   }
 
   els.list.innerHTML = html;
@@ -977,9 +1007,9 @@ async function scanActiveDirectory({ quiet = false } = {}) {
   }
 
   try {
-    const { files, truncated } = await scanDirectory(dir.handle);
+    const { files, directories, truncated } = await scanDirectory(dir.handle);
     if (token !== dirScanToken) return;
-    dirState = { status: 'granted', files, truncated };
+    dirState = { status: 'granted', files, directories, truncated };
     dir.state = 'granted';
     dirListSignature = '';
     startDirWatching(dir);
