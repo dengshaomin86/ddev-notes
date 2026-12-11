@@ -64,6 +64,21 @@
             <span id="wordCount">0 字</span>
           </footer>
         </section>
+
+        <section class="reader" id="readerView" aria-label="本地文件" inert>
+          <div class="editor-head">
+            <button class="icon-btn" id="btnReaderBack" type="button" data-icon="back" aria-label="返回目录" title="返回目录"></button>
+            <span class="editor-ws">
+              <span class="ro-badge">只读</span>
+              <span id="readerPath"></span>
+            </span>
+            <span class="spacer"></span>
+            <button class="text-btn" id="btnReaderRefresh" type="button" title="重新读取这个文件">刷新</button>
+          </div>
+          <h1 class="reader-title" id="readerTitle"></h1>
+          <div class="reader-meta" id="readerMeta"></div>
+          <div class="reader-body md" id="readerBody"></div>
+        </section>
       </main>
 
       <button class="fab" id="fab" type="button" aria-label="新建笔记" title="新建笔记">
@@ -78,6 +93,7 @@
           <button class="icon-btn small" id="btnCloseDrawer" type="button" data-icon="close" aria-label="关闭"></button>
         </div>
         <div class="drawer-list" id="drawerList"></div>
+        <button class="add-ws add-dir" id="btnAddDir" type="button"><span data-icon="folder"></span>导入目录（只读）</button>
         <form class="ws-form" id="wsForm" hidden>
           <input id="wsInput" type="text" placeholder="给工作空间起个名字" maxlength="24" autocomplete="off" />
           <div class="swatches" id="swatches" role="radiogroup" aria-label="工作空间颜色"></div>

@@ -6,7 +6,7 @@
 
 1. 打开 `chrome://extensions`
 2. 打开右上角的「开发者模式」
-3. 点「加载已解压的扩展程序」，选择本项目文件夹（或解压后的 `dist/margin-notes-v1.0.0.zip`）
+3. 点「加载已解压的扩展程序」，选择本项目文件夹（或解压后的 `dist/margin-notes-v1.1.0.zip`）
 4. 点工具栏里的扩展图标，或按 `Ctrl / ⌘ + Shift + Y` 打开侧边栏
 
 需要 Chrome 116 或更高版本（侧边栏 API）。
@@ -29,8 +29,15 @@
 - 网页选中文字 → 右键「保存选中文字到页边笔记」，摘录会带上来源链接
 - 右键页面空白处 →「保存本页到页边笔记」
 
+**本地文件夹（只读）**
+- 在工作空间抽屉里点「导入目录（只读）」，选一个文件夹，直接浏览其中的 Markdown 文件
+- 按目录结构列出，点开即渲染，不会改动磁盘上的文件
+- 内容只存在于当前面板的内存里：不写入 `chrome.storage`，也不缓存到 IndexedDB；IndexedDB 里只记目录句柄
+- 面板打开时自动跟随磁盘改动（Chrome 133+ 用 `FileSystemObserver`，更早版本每 8 秒轮询一次）
+- 浏览器重启后会收回文件夹权限，点一下「重新授权」即可继续；目录被移动或删除时会提示重新选择
+
 **数据**
-- 全部保存在本机 `chrome.storage.local`，不联网、不上传
+- 笔记保存在本机 `chrome.storage.local`，不联网、不上传
 - 支持导出全部为 JSON 备份、导出为 Markdown；JSON 可以重新导入（按工作空间名称合并，不会覆盖已有笔记）
 - 深色 / 浅色 / 跟随系统
 - 数据处理方式见 [隐私政策](PRIVACY.md)
@@ -69,7 +76,8 @@
 ├── sidepanel.js          # 侧边栏交互
 ├── lib/
 │   ├── store.js          # 数据模型、存储、归一化、搜索辅助
-│   └── markdown.js       # 轻量 Markdown 渲染（自带转义）
+│   ├── markdown.js       # 轻量 Markdown 渲染（自带转义）
+│   └── dirs.js           # 本地目录读取（File System Access，只读）
 ├── icons/                # 16 / 32 / 48 / 128 图标
 └── tools/                # 开发辅助，不参与扩展运行
     ├── make-icons.js     # 重新生成图标
@@ -96,7 +104,7 @@ Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item manifest.json, background.js, sidepanel.html, sidepanel.js, sidepanel.css, README.md, PRIVACY.md -Destination $stage
 Copy-Item lib, icons -Destination $stage -Recurse
-Compress-Archive -Path "$stage\*" -DestinationPath "dist/margin-notes-v1.0.0.zip" -Force
+Compress-Archive -Path "$stage\*" -DestinationPath "dist/margin-notes-v1.1.0.zip" -Force
 ```
 
 ## 发布
@@ -115,3 +123,6 @@ git push origin v1.0.1
 - 数据只存在当前 Chrome 配置里，不跨设备同步；换设备请用 JSON 导出 / 导入
 - 侧边栏的「全部空间」状态下新建笔记会落到收集箱
 - 部分浏览器级快捷键（如 `Ctrl + N`、`Ctrl + K`）不会传给侧边栏页面，请使用上表中的组合
+- 本地文件夹需要在 Chrome 86+ 中由用户主动选择；保存目录句柄用到权限查询，Chrome 122+ 体验最完整
+- 目录内容只在侧边栏打开时刷新，面板关闭后没有任何后台读取
+- 文件夹里的文件是只读预览，不提供写回；扩展也拿不到绝对路径，界面上显示的是文件夹名和相对路径

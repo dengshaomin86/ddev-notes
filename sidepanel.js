@@ -13,6 +13,21 @@ import {
   ALL_WORKSPACES
 } from './lib/store.js';
 import { renderMarkdown, escapeHtml } from './lib/markdown.js';
+import {
+  directoriesSupported,
+  watchersSupported,
+  loadDirectories,
+  saveDirectory,
+  removeDirectory,
+  pickDirectory,
+  accessState,
+  askPermission,
+  scanDirectory,
+  readEntry,
+  fileTitle,
+  splitHeading,
+  watchDirectory
+} from './lib/dirs.js';
 
 /* ============================================================
    图标
@@ -37,7 +52,9 @@ const ICONS = {
   check: '<path d="m5 12.5 4.5 4.5L19 6.5"/>',
   pencil: '<path d="M4 20h4.2L19.5 8.7a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8z"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/>',
-  doc: '<path d="M6 3.5h7.5L18.5 9v11.5h-12.5z"/><path d="M13.5 3.5V9h5"/>'
+  doc: '<path d="M6 3.5h7.5L18.5 9v11.5h-12.5z"/><path d="M13.5 3.5V9h5"/>',
+  folder: '<path d="M3 7.5A2 2 0 0 1 5 5.5h3.8l2 2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  refresh: '<path d="M20 11.5a8 8 0 1 0-2.4 6.7"/><path d="M20 5.5v6h-6"/>'
 };
 
 function icon(name) {
@@ -92,6 +109,14 @@ const els = {
   wsInput: $('wsInput'),
   swatches: $('swatches'),
   btnAddWs: $('btnAddWs'),
+  btnAddDir: $('btnAddDir'),
+  readerView: $('readerView'),
+  btnReaderBack: $('btnReaderBack'),
+  btnReaderRefresh: $('btnReaderRefresh'),
+  readerPath: $('readerPath'),
+  readerTitle: $('readerTitle'),
+  readerMeta: $('readerMeta'),
+  readerBody: $('readerBody'),
   btnCancelWs: $('btnCancelWs'),
   btnCreateWs: $('btnCreateWs'),
   menu: $('menu'),
@@ -125,6 +150,16 @@ let dialogPrevFocus = null;
 let lastListFocusId = null;
 let wsFormOpen = false;
 let wsFormColor = WORKSPACE_COLORS[0].id;
+
+/* 本地目录：句柄存在 IndexedDB，文件内容只在内存里 */
+let directories = [];
+let activeDirId = null;
+let dirState = { status: 'idle', files: [], truncated: false };
+let activeFile = null;
+let dirScanToken = 0;
+let stopDirWatch = null;
+let dirPollTimer = null;
+let dirListSignature = '';
 
 const overlayTimers = new WeakMap();
 
@@ -330,8 +365,118 @@ function rowHtml(note) {
     </button>`;
 }
 
+function dirStateCard(title, description, actions) {
+  return `
+    <div class="dir-card">
+      <h3>${escapeHtml(title)}</h3>
+      <p>${escapeHtml(description)}</p>
+      <div class="dir-card-actions">${actions}</div>
+    </div>`;
+}
+
+function dirRowHtml(entry) {
+  const active = Boolean(activeFile && activeFile.path === entry.path && view === 'reader');
+  return `
+    <button class="row is-dir${active ? ' is-selected' : ''}" type="button" data-path="${escapeHtml(entry.path)}"
+      aria-current="${active ? 'true' : 'false'}" title="${escapeHtml(entry.path)}">
+      <span class="row-head">
+        <span class="row-title">${highlight(fileTitle(entry), searchQuery)}</span>
+        <span class="row-time">${formatTime(entry.mtime)}</span>
+      </span>
+      ${entry.dir ? `<span class="row-meta"><span class="row-ws">${escapeHtml(entry.dir)}</span></span>` : ''}
+    </button>`;
+}
+
+function renderDirList() {
+  const dir = activeDirectory();
+  if (!dir) {
+    activeDirId = null;
+    dirListSignature = '';
+    return false;
+  }
+
+  const q = searchQuery.trim().toLowerCase();
+  const files = q
+    ? dirState.files.filter((entry) => entry.path.toLowerCase().includes(q))
+    : dirState.files;
+
+  els.fab.hidden = true;
+
+  const signature = JSON.stringify({
+    id: dir.id,
+    status: dirState.status,
+    q: searchQuery,
+    files: files.map((entry) => [entry.path, entry.mtime]),
+    open: view === 'reader' && activeFile ? activeFile.path : null,
+    truncated: dirState.truncated
+  });
+  if (signature === dirListSignature) return true;
+  dirListSignature = signature;
+
+  const scrollTop = els.list.scrollTop;
+  let html = '';
+
+  if (dirState.status === 'unsupported') {
+    html = dirStateCard(
+      '这个浏览器不支持读取文件夹',
+      '需要 Chrome 122 或更高版本。你仍然可以使用工作空间里的笔记。',
+      '<button class="primary-btn" id="dirBackToNotes" type="button">回到笔记</button>'
+    );
+  } else if (dirState.status === 'prompt') {
+    html = dirStateCard(
+      '需要重新授权',
+      `浏览器重启后会收回文件夹的读取权限。点一下即可继续查看「${dir.name}」里的文件，授权只作用于这个目录。`,
+      `<button class="primary-btn" id="dirGrant" type="button">重新授权</button>
+       <button class="text-btn" id="dirRemove" type="button">移除目录</button>`
+    );
+  } else if (dirState.status === 'missing') {
+    html = dirStateCard(
+      '文件夹不可用',
+      '它可能被移动、重命名或删除了。重新选择同一个文件夹即可继续使用。',
+      `<button class="primary-btn" id="dirReselect" type="button">重新选择</button>
+       <button class="text-btn" id="dirRemove" type="button">移除目录</button>`
+    );
+  } else if (dirState.status === 'loading' || dirState.status === 'idle') {
+    html = `<div class="dir-card"><h3>正在读取…</h3><p>扫描「${escapeHtml(dir.name)}」里的 Markdown 文件。</p></div>`;
+  } else if (dirState.status === 'error') {
+    html = dirStateCard(
+      '读取失败',
+      '没有拿到这个文件夹的内容。可以再试一次，或重新选择目录。',
+      `<button class="primary-btn" id="dirGrant" type="button">重试</button>
+       <button class="text-btn" id="dirRemove" type="button">移除目录</button>`
+    );
+  } else if (!files.length) {
+    html = `
+      <div class="empty">
+        <div class="empty-mark" aria-hidden="true"></div>
+        <h3>${q ? '没有匹配的文件' : '这个目录里还没有 Markdown 文件'}</h3>
+        <p>${q ? '换个关键词试试，只按文件名和相对路径匹配。' : '只读取 .md 文件，隐藏文件夹和 node_modules 会被跳过。'}</p>
+      </div>`;
+  } else {
+    if (dirState.truncated) {
+      html += `<div class="dir-note">${icon('info')}<span>文件较多，只列出了最近修改的 1500 个。</span></div>`;
+    }
+    html += `<div class="group-label">${q ? '匹配文件' : '只读 · 按修改时间'}</div>`;
+    html += files.map(dirRowHtml).join('');
+  }
+
+  els.list.innerHTML = html;
+  els.list.scrollTop = scrollTop;
+
+  const back = $('dirBackToNotes');
+  if (back) back.addEventListener('click', () => exitDirectory());
+  const grant = $('dirGrant');
+  if (grant) grant.addEventListener('click', () => void grantActiveDirectory());
+  const reselect = $('dirReselect');
+  if (reselect) reselect.addEventListener('click', () => void reselectDirectory(dir));
+  const remove = $('dirRemove');
+  if (remove) remove.addEventListener('click', () => removeDirectoryFlow(dir));
+  return true;
+}
+
 function renderList() {
   if (!snapshot) return;
+  if (renderDirList()) return;
   const notes = visibleNotes();
   const signature = listSignatureFor(notes);
   if (signature === listSignature) return;
@@ -387,8 +532,27 @@ function renderList() {
    顶栏 / 工作空间
    ============================================================ */
 
+function activeDirectory() {
+  return directories.find((d) => d.id === activeDirId) || null;
+}
+
 function renderChrome() {
   if (!snapshot) return;
+  const dir = activeDirectory();
+  if (dir) {
+    const ready = dirState.status === 'granted';
+    els.wsName.textContent = dir.name;
+    els.wsCount.textContent = ready ? String(dirState.files.length) : '—';
+    els.wsDot.style.background = 'var(--ink-mute)';
+    els.wsChip.style.setProperty('--ws', 'var(--ink-mute)');
+    els.wsChip.title = `本地目录（只读）：${dir.name}`;
+    els.app.style.setProperty('--ws', colorValue('slate'));
+    els.searchScope.hidden = true;
+    els.searchInput.placeholder = '搜索文件名…';
+    hydrateIcons(els.app);
+    return;
+  }
+  els.searchInput.placeholder = '搜索标题和内容…';
   const ws = snapshot.settings.activeWorkspaceId;
   const isAll = ws === ALL_WORKSPACES;
   const info = isAll ? { name: '全部空间', color: 'slate' } : wsInfo(ws);
@@ -410,6 +574,7 @@ function renderChrome() {
 }
 
 function setActiveWorkspace(id) {
+  clearDirectorySelection();
   return mutate((state) => {
     state.settings.activeWorkspaceId = id;
   });
@@ -452,6 +617,22 @@ function renderDrawer() {
         <button class="ws-edit" type="button" data-edit="${escapeHtml(workspace.id)}" aria-label="管理 ${escapeHtml(workspace.name)}" title="管理工作空间">${icon('dots')}</button>
       </div>`;
   }
+
+  if (directories.length) {
+    html += `<div class="dir-group">${icon('folder')}<span>本地目录 · 只读</span></div>`;
+    for (const dir of directories) {
+      const active = dir.id === activeDirId;
+      const state = dirStateFor(dir);
+      const label = { granted: '可读取', prompt: '需授权', missing: '不可用' }[state] || '只读';
+      html += `
+        <div class="ws-option${active ? ' is-active' : ''}" role="button" tabindex="0" data-dir="${escapeHtml(dir.id)}">
+          <span class="dir-state is-${escapeHtml(state)}" aria-hidden="true"></span>
+          <span class="ws-label">${escapeHtml(dir.name)}</span>
+          <span class="ws-total is-muted">${label}</span>
+          <button class="ws-edit" type="button" data-dir-edit="${escapeHtml(dir.id)}" aria-label="管理 ${escapeHtml(dir.name)}" title="管理目录">${icon('dots')}</button>
+        </div>`;
+    }
+  }
   els.drawerList.innerHTML = html;
 }
 
@@ -493,6 +674,7 @@ function openWsForm() {
   wsFormOpen = true;
   els.wsForm.hidden = false;
   els.btnAddWs.hidden = true;
+  els.btnAddDir.hidden = true;
   els.wsInput.value = '';
   wsFormColor = WORKSPACE_COLORS[snapshot.workspaces.length % WORKSPACE_COLORS.length].id;
   renderSwatches();
@@ -504,6 +686,7 @@ function hideWsForm() {
   wsFormOpen = false;
   els.wsForm.hidden = true;
   els.btnAddWs.hidden = false;
+  els.btnAddDir.hidden = false;
 }
 
 function renderSwatches() {
@@ -524,6 +707,401 @@ async function createWorkspace(name, color) {
   hideWsForm();
   closeDrawer({ restoreFocus: false });
   toast(`已创建「${name}」`);
+}
+
+/* ============================================================
+   本地目录（只读）
+   ============================================================ */
+
+function dirStateFor(dir) {
+  if (dir.id === activeDirId) {
+    if (dirState.status === 'denied') return 'prompt';
+    if (['granted', 'prompt', 'missing'].includes(dirState.status)) return dirState.status;
+  }
+  if (dir.state === 'granted') return 'granted';
+  if (dir.state === 'missing') return 'missing';
+  return 'prompt';
+}
+
+async function refreshDirectories() {
+  try {
+    directories = await loadDirectories();
+  } catch (error) {
+    console.warn('[页边] 无法读取目录列表', error);
+    directories = [];
+  }
+  await Promise.all(
+    directories.map(async (dir) => {
+      dir.state = await accessState(dir.handle);
+    })
+  );
+  if (!els.drawer.hidden) renderDrawer();
+  renderChrome();
+}
+
+async function addDirectoryFromPicker() {
+  if (!directoriesSupported()) {
+    toast('当前浏览器不支持读取本地文件夹（需要 Chrome 122+）');
+    return;
+  }
+  closeDrawer({ restoreFocus: false });
+  let handle = null;
+  try {
+    handle = await pickDirectory();
+  } catch (error) {
+    console.error('[页边] 选择目录失败', error);
+    toast('无法打开文件夹选择器');
+    return;
+  }
+  if (!handle) return;
+
+  for (const dir of directories) {
+    try {
+      if (await dir.handle.isSameEntry(handle)) {
+        await openDirectory(dir.id);
+        toast(`「${dir.name}」已经在列表里`);
+        return;
+      }
+    } catch {
+      /* 句柄失效，继续按新目录处理 */
+    }
+  }
+
+  const record = { id: uid('dir'), name: handle.name, addedAt: Date.now(), handle };
+  try {
+    await saveDirectory(record);
+  } catch (error) {
+    console.error('[页边] 无法保存目录句柄', error);
+    toast('无法记住这个目录，浏览器可能禁止了本地存储');
+    return;
+  }
+  directories.push({ ...record, state: 'granted' });
+  await openDirectory(record.id);
+  toast(`已导入「${record.name}」`);
+}
+
+async function openDirectory(id) {
+  const dir = directories.find((d) => d.id === id);
+  if (!dir) return;
+  if (draft) await saveNow();
+
+  if (activeDirId !== id) {
+    activeFile = null;
+    dirState = { status: 'loading', files: [], truncated: false };
+  }
+  activeDirId = id;
+  searchQuery = '';
+  els.searchInput.value = '';
+  dirListSignature = '';
+  closeDrawer({ restoreFocus: false });
+  setView('list');
+  renderChrome();
+  renderList();
+
+  if (!directoriesSupported()) {
+    dirState = { status: 'unsupported', files: [], truncated: false };
+    dirListSignature = '';
+    renderChrome();
+    renderList();
+    return;
+  }
+
+  const state = await accessState(dir.handle);
+  dir.state = state;
+  if (state === 'granted') {
+    await scanActiveDirectory();
+    return;
+  }
+  dirState =
+    state === 'missing'
+      ? { status: 'missing', files: [], truncated: false }
+      : { status: 'prompt', files: [], truncated: false };
+  stopDirWatching();
+  dirListSignature = '';
+  renderChrome();
+  renderList();
+}
+
+function clearDirectorySelection() {
+  if (!activeDirId) return;
+  activeDirId = null;
+  activeFile = null;
+  dirState = { status: 'idle', files: [], truncated: false };
+  stopDirWatching();
+  dirListSignature = '';
+  listSignature = '';
+  if (view !== 'list') setView('list');
+  renderChrome();
+}
+
+function exitDirectory() {
+  closeSearch();
+  clearDirectorySelection();
+  listSignature = '';
+  renderList();
+}
+
+async function grantDirectory(dir) {
+  const state = await askPermission(dir.handle);
+  if (state !== 'granted') {
+    toast('没有获得读取权限');
+    return;
+  }
+  dir.state = 'granted';
+  if (dir.id === activeDirId) {
+    await scanActiveDirectory();
+    return;
+  }
+  if (!els.drawer.hidden) renderDrawer();
+  toast('已授权');
+}
+
+function grantActiveDirectory() {
+  const dir = activeDirectory();
+  if (dir) void grantDirectory(dir);
+}
+
+async function reselectDirectory(dir) {
+  if (!directoriesSupported()) {
+    toast('当前浏览器不支持读取本地文件夹（需要 Chrome 122+）');
+    return;
+  }
+  let handle = null;
+  try {
+    handle = await pickDirectory();
+  } catch (error) {
+    console.error('[页边] 重新选择目录失败', error);
+    toast('无法打开文件夹选择器');
+    return;
+  }
+  if (!handle) return;
+  dir.handle = handle;
+  dir.name = handle.name;
+  dir.state = 'granted';
+  try {
+    await saveDirectory(dir);
+  } catch (error) {
+    console.warn('[页边] 无法更新目录句柄', error);
+  }
+  if (dir.id === activeDirId) {
+    activeFile = null;
+    await scanActiveDirectory();
+  } else if (!els.drawer.hidden) {
+    renderDrawer();
+  }
+  toast('已重新连接');
+}
+
+function removeDirectoryFlow(dir) {
+  openDialog({
+    title: `移除「${dir.name}」？`,
+    message: '只是把这个文件夹从列表里去掉，磁盘上的文件不会受影响。',
+    confirmText: '移除',
+    danger: true,
+    onConfirm: async () => {
+      try {
+        await removeDirectory(dir.id);
+      } catch (error) {
+        console.warn('[页边] 移除目录记录失败', error);
+      }
+      directories = directories.filter((d) => d.id !== dir.id);
+      if (activeDirId === dir.id) {
+        activeDirId = null;
+        activeFile = null;
+        dirState = { status: 'idle', files: [], truncated: false };
+        stopDirWatching();
+        dirListSignature = '';
+        listSignature = '';
+        if (view !== 'list') setView('list');
+        renderChrome();
+        renderList();
+      }
+      if (!els.drawer.hidden) renderDrawer();
+      toast('已移除目录');
+    }
+  });
+}
+
+function stopDirWatching() {
+  if (stopDirWatch) {
+    stopDirWatch();
+    stopDirWatch = null;
+  }
+  if (dirPollTimer) {
+    clearInterval(dirPollTimer);
+    dirPollTimer = null;
+  }
+}
+
+function startDirPolling(dir) {
+  if (dirPollTimer) return;
+  dirPollTimer = setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    if (activeDirId !== dir.id || !activeDirectory()) return;
+    void scanActiveDirectory({ quiet: true });
+  }, 8000);
+}
+
+function startDirWatching(dir) {
+  stopDirWatching();
+  if (watchersSupported()) {
+    const stop = watchDirectory(
+      dir.handle,
+      () => {
+        if (activeDirId === dir.id) void scanActiveDirectory({ quiet: true });
+      },
+      () => {
+        if (activeDirId === dir.id) startDirPolling(dir);
+      }
+    );
+    if (stop) {
+      stopDirWatch = stop;
+      return;
+    }
+  }
+  /* 没有 FileSystemObserver，或监听建立失败：面板可见时低频轮询 */
+  startDirPolling(dir);
+}
+
+async function scanActiveDirectory({ quiet = false } = {}) {
+  const dir = activeDirectory();
+  if (!dir) return;
+  const token = ++dirScanToken;
+
+  if (!quiet) {
+    dirState = { status: 'loading', files: [], truncated: false };
+    dirListSignature = '';
+    renderChrome();
+    renderList();
+  }
+
+  try {
+    const { files, truncated } = await scanDirectory(dir.handle);
+    if (token !== dirScanToken) return;
+    dirState = { status: 'granted', files, truncated };
+    dir.state = 'granted';
+    dirListSignature = '';
+    startDirWatching(dir);
+    renderChrome();
+    renderList();
+    if (activeFile && view === 'reader') {
+      if (!files.some((entry) => entry.path === activeFile.path)) {
+        activeFile = null;
+        setView('list');
+        toast('这个文件已经被移走或删除');
+      } else {
+        await reloadActiveFile({ quiet: true });
+      }
+    }
+  } catch (error) {
+    if (token !== dirScanToken) return;
+    console.error('[页边] 读取目录失败', error);
+    const name = error && error.name;
+    if (name === 'NotAllowedError') {
+      dirState = { status: 'prompt', files: [], truncated: false };
+    } else if (name === 'NotFoundError' || name === 'TypeMismatchError') {
+      dirState = { status: 'missing', files: [], truncated: false };
+      dir.state = 'missing';
+    } else {
+      dirState = { status: 'error', files: [], truncated: false };
+    }
+    stopDirWatching();
+    dirListSignature = '';
+    renderChrome();
+    renderList();
+  }
+}
+
+function formatSize(bytes) {
+  const size = Number(bytes) || 0;
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function renderReader() {
+  if (!activeFile || !activeDirectory()) return;
+  const { title, body } = splitHeading(activeFile.text);
+  els.readerPath.textContent = activeFile.path;
+  els.readerTitle.textContent = title || fileTitle(activeFile);
+  els.readerMeta.textContent = `${formatFull(activeFile.mtime)} 更新 · ${formatSize(activeFile.size)}`;
+  els.readerBody.innerHTML = body.trim()
+    ? renderMarkdown(body)
+    : '<p style="color:var(--ink-mute)">这个文件是空的。</p>';
+  for (const link of els.readerBody.querySelectorAll('a[href="#"]')) {
+    link.removeAttribute('href');
+  }
+}
+
+async function openDirFile(path) {
+  const dir = activeDirectory();
+  if (!dir) return;
+  const entry = dirState.files.find((file) => file.path === path);
+  if (!entry) {
+    toast('找不到这个文件');
+    return;
+  }
+
+  let permission = await accessState(dir.handle);
+  if (permission !== 'granted') {
+    permission = await askPermission(dir.handle);
+    if (permission !== 'granted') {
+      dirState = { status: 'prompt', files: [], truncated: false };
+      dirListSignature = '';
+      renderChrome();
+      renderList();
+      toast('需要读取权限才能打开文件');
+      return;
+    }
+    dir.state = 'granted';
+    if (!dirState.files.length) {
+      await scanActiveDirectory();
+      return;
+    }
+  }
+
+  try {
+    const { text, size, mtime } = await readEntry(entry);
+    activeFile = { ...entry, text, size, mtime };
+  } catch (error) {
+    console.error('[页边] 读取文件失败', error);
+    toast(error && error.name === 'NotFoundError' ? '文件已经被移走或删除' : '无法读取这个文件');
+    void scanActiveDirectory({ quiet: true });
+    return;
+  }
+  renderReader();
+  dirListSignature = '';
+  setView('reader');
+}
+
+async function reloadActiveFile({ quiet = false } = {}) {
+  if (!activeFile) return;
+  try {
+    const { text, size, mtime } = await readEntry(activeFile);
+    const changed = text !== activeFile.text;
+    activeFile = { ...activeFile, text, size, mtime };
+    if (view === 'reader') renderReader();
+    dirListSignature = '';
+    if (!quiet) {
+      renderList();
+      toast('已重新读取');
+    } else if (changed && view === 'reader') {
+      toast('文件已更新');
+    }
+  } catch (error) {
+    console.error('[页边] 刷新文件失败', error);
+    toast('无法读取这个文件，它可能已经被移走');
+    void scanActiveDirectory({ quiet: true });
+  }
+}
+
+function openDirMenu(anchor, dir) {
+  openMenu(anchor, [
+    { icon: 'refresh', label: '重新授权', onClick: () => void grantDirectory(dir) },
+    { icon: 'folder', label: '重新选择文件夹', onClick: () => void reselectDirectory(dir) },
+    { sep: true },
+    { icon: 'trash', label: '移除目录', danger: true, onClick: () => removeDirectoryFlow(dir) }
+  ]);
 }
 
 /* ============================================================
@@ -577,14 +1155,26 @@ function setView(next) {
   if (view === next) return;
   view = next;
   els.app.dataset.view = next;
-  els.listView.inert = next === 'editor';
+  els.listView.inert = next !== 'list';
   els.editorView.inert = next !== 'editor';
+  els.readerView.inert = next !== 'reader';
   els.listSignature = '';
+  dirListSignature = '';
   if (next === 'editor') {
+    renderList();
+  } else if (next === 'reader') {
     renderList();
   } else {
     selectedId = null;
     renderList();
+    if (activeDirId) {
+      const fileRow = activeFile
+        ? els.list.querySelector(`.row[data-path="${CSS.escape(activeFile.path)}"]`)
+        : null;
+      if (fileRow) fileRow.focus();
+      else els.wsChip.focus({ preventScroll: true });
+      return;
+    }
     const row = lastListFocusId
       ? els.list.querySelector(`.row[data-id="${CSS.escape(lastListFocusId)}"]`)
       : null;
@@ -704,6 +1294,7 @@ async function saveNow() {
 async function createNote(initialBody = '') {
   if (!snapshot) return;
   await saveNow();
+  clearDirectorySelection();
   const active = snapshot.settings.activeWorkspaceId;
   const workspaceId = active === ALL_WORKSPACES ? INBOX_ID : active;
   const now = Date.now();
@@ -999,6 +1590,8 @@ function openSearch() {
   if (view === 'editor') {
     void saveNow();
     setView('list');
+  } else if (view === 'reader') {
+    setView('list');
   }
   if (searchOpen) {
     els.searchInput.focus();
@@ -1023,6 +1616,7 @@ function closeSearch() {
   els.searchInput.value = '';
   els.searchbar.hidden = true;
   els.btnSearch.setAttribute('aria-pressed', 'false');
+  dirListSignature = '';
   renderList();
   els.btnSearch.focus();
 }
@@ -1030,6 +1624,7 @@ function closeSearch() {
 function onSearchInput() {
   searchQuery = els.searchInput.value;
   els.listSignature = '';
+  dirListSignature = '';
   renderList();
 }
 
@@ -1293,6 +1888,9 @@ function showHelp() {
   message.append(helpParagraph('在输入框里时，单键快捷键不生效。', 'help-note'));
   message.append(helpParagraph('在网页里选中文字，右键「保存选中文字到页边笔记」，会存进当前工作空间。'));
   message.append(helpParagraph('支持 Markdown：标题、列表、待办、引用、代码和链接。'));
+  message.append(
+    helpParagraph('工作空间抽屉里的「导入目录（只读）」可以浏览本地 Markdown 文件夹；文件内容只显示、不写入浏览器存储，重启后需要重新授权。', 'help-note')
+  );
 }
 
 /* ============================================================
@@ -1355,6 +1953,7 @@ function handlePendingOpen() {
   const note = noteById(pending);
   pendingHandled = pending;
   if (note) {
+    clearDirectorySelection();
     if (!dirty) {
       setActiveWorkspace(note.workspaceId);
     }
@@ -1388,6 +1987,17 @@ function bindEvents() {
       if (workspace) openWorkspaceMenu(edit, workspace);
       return;
     }
+    const dirEdit = event.target.closest('[data-dir-edit]');
+    if (dirEdit) {
+      const dir = directories.find((d) => d.id === dirEdit.dataset.dirEdit);
+      if (dir) openDirMenu(dirEdit, dir);
+      return;
+    }
+    const dirOption = event.target.closest('[data-dir]');
+    if (dirOption) {
+      void openDirectory(dirOption.dataset.dir);
+      return;
+    }
     const option = event.target.closest('[data-ws]');
     if (!option) return;
     const id = option.dataset.ws;
@@ -1398,6 +2008,15 @@ function bindEvents() {
   });
 
   els.drawerList.addEventListener('keydown', (event) => {
+    const dirOption = event.target.closest('.ws-option[data-dir]');
+    if (dirOption) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        if (event.target.closest('[data-dir-edit]')) return;
+        event.preventDefault();
+        void openDirectory(dirOption.dataset.dir);
+      }
+      return;
+    }
     const option = event.target.closest('.ws-option[data-ws]');
     if (!option) return;
     if (event.key === 'Enter' || event.key === ' ') {
@@ -1409,6 +2028,8 @@ function bindEvents() {
       });
     }
   });
+
+  els.btnAddDir.addEventListener('click', () => void addDirectoryFromPicker());
 
   els.btnAddWs.addEventListener('click', () => openWsForm());
   els.btnCancelWs.addEventListener('click', () => hideWsForm());
@@ -1430,7 +2051,9 @@ function bindEvents() {
 
   els.list.addEventListener('click', (event) => {
     const row = event.target.closest('.row');
-    if (row) openNote(row.dataset.id);
+    if (!row) return;
+    if (row.dataset.path && activeDirId) void openDirFile(row.dataset.path);
+    else if (row.dataset.id) openNote(row.dataset.id);
   });
 
   els.fab.addEventListener('click', () => createNote());
@@ -1454,7 +2077,9 @@ function bindEvents() {
     if (event.key === 'Enter') {
       event.preventDefault();
       const first = els.list.querySelector('.row');
-      if (first) openNote(first.dataset.id);
+      if (!first) return;
+      if (activeDirId) void openDirFile(first.dataset.path);
+      else if (first.dataset.id) openNote(first.dataset.id);
     }
   });
   els.searchScope.addEventListener('click', () => setSearchAll(!searchAll));
@@ -1467,6 +2092,11 @@ function bindEvents() {
     await saveNow();
     setView('list');
   });
+  els.btnReaderBack.addEventListener('click', () => {
+    setView('list');
+    renderList();
+  });
+  els.btnReaderRefresh.addEventListener('click', () => void reloadActiveFile());
   els.btnPreview.addEventListener('click', () => setPreview(!previewMode));
   els.btnNoteMenu.addEventListener('click', () => {
     if (menuState && menuState.anchor === els.btnNoteMenu) closeMenu({ restoreFocus: true });
@@ -1575,6 +2205,12 @@ function onGlobalKeydown(event) {
       closeSearch();
       return;
     }
+    if (view === 'reader') {
+      event.preventDefault();
+      setView('list');
+      renderList();
+      return;
+    }
     if (view === 'editor') {
       event.preventDefault();
       void saveNow();
@@ -1638,9 +2274,11 @@ async function init() {
   els.app.dataset.view = 'list';
   els.listView.inert = false;
   els.editorView.inert = true;
+  els.readerView.inert = true;
   applyTheme();
   renderAll();
   if (snapshot.settings.pendingOpenId) handlePendingOpen();
+  void refreshDirectories();
 }
 
 init().catch((error) => {
