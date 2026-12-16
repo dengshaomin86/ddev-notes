@@ -6,7 +6,7 @@
 
 1. 打开 `chrome://extensions`
 2. 打开右上角的「开发者模式」
-3. 点「加载已解压的扩展程序」，选择本项目文件夹（或解压后的 `dist/margin-notes-v1.2.0.zip`）
+3. 点「加载已解压的扩展程序」，选择本项目文件夹（或解压后的 `dist/margin-notes-v1.2.1.zip`）
 4. 点工具栏里的扩展图标，或按 `Ctrl / ⌘ + Shift + Y` 打开侧边栏
 
 需要 Chrome 116 或更高版本（侧边栏 API）。
@@ -113,8 +113,8 @@ Compress-Archive -Path $stage -DestinationPath "dist/margin-notes-v$version.zip"
 推一个 `v*` 标签即可，GitHub Actions 会自动打包并把 zip 附到 Release 上（标签名需与 `manifest.json` 的 `version` 一致）：
 
 ```powershell
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 版本说明放在 `store/release/<标签名>.md`，没有的话会用自动生成的变更记录。

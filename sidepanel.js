@@ -1171,10 +1171,10 @@ async function openNote(id, { focusTitle = false, focusBody = false } = {}) {
   setView('editor');
   setPreview(!focusTitle && !focusBody, { focusBody: false });
   if (focusTitle) {
-    els.titleInput.focus();
+    els.titleInput.focus({ preventScroll: true });
     els.titleInput.setSelectionRange(els.titleInput.value.length, els.titleInput.value.length);
   } else if (focusBody) {
-    els.bodyInput.focus();
+    els.bodyInput.focus({ preventScroll: true });
   } else {
     els.btnPreview.focus({ preventScroll: true });
   }
